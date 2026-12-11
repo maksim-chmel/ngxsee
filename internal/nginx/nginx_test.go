@@ -453,8 +453,10 @@ func TestMappedPaths(t *testing.T) {
 	}
 	// without the mapping the same files are not found, and it says so
 	cfg, _ = Load(filepath.Join(host, "config/nginx.conf"))
-	if len(cfg.Problems) == 0 && len(Inspect(cfg, time.Now()).Sites) == 2 {
-		t.Fatal("without --map the container paths must not resolve")
+	for _, site := range Inspect(cfg, time.Now()).Sites {
+		if site.Name() == "app.test" {
+			t.Fatal("without --map the container paths must not resolve to the files on this machine")
+		}
 	}
 	// a mapping must not match a longer name: /etc/nginx-x is not under /etc/nginx
 	if got := (&Config{Maps: []Mapping{{"/etc/nginx", "/h"}}}).Resolve("/etc/nginx-x/a"); got != "/etc/nginx-x/a" {
@@ -468,10 +470,10 @@ func TestMappedPaths(t *testing.T) {
 func TestImageFileIsANoteNotAWarning(t *testing.T) {
 	host := t.TempDir()
 	write(t, host, map[string]string{
-		"nginx.conf": "events {}\nhttp {\n include /etc/nginx/mime.types;\n include /etc/nginx/conf.d/missing.conf;\n server { listen 80; server_name a.test; }\n}\n",
+		"nginx.conf": "events {}\nhttp {\n include /ngxsee-test-image/mime.types;\n include /ngxsee-test-mounted/missing.conf;\n server { listen 80; server_name a.test; }\n}\n",
 	})
 	os.MkdirAll(filepath.Join(host, "conf.d"), 0o755)
-	cfg, _ := Load(filepath.Join(host, "nginx.conf"), Mapping{"/etc/nginx/conf.d", filepath.Join(host, "conf.d")})
+	cfg, _ := Load(filepath.Join(host, "nginx.conf"), Mapping{"/ngxsee-test-mounted", filepath.Join(host, "conf.d")})
 	warns, infos := 0, 0
 	for _, n := range Inspect(cfg, time.Now()).Notices {
 		if n.Warn {

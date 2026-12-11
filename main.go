@@ -149,7 +149,7 @@ func main() {
 		if !askDocker(os.Stdin, os.Stderr) {
 			fatal(fmt.Errorf("no nginx configuration at %s (pass a path, or use -d for Docker)", defaultConfig))
 		}
-		o.docker = true
+		o = withDocker(o)
 	}
 	if o.docker {
 		// From here on ngxsee may be root and starts docker by name. Look for
@@ -178,6 +178,13 @@ func main() {
 	if _, err := tea.NewProgram(ui.New(o.path, o.maps...).WithSource(source), tea.WithAltScreen()).Run(); err != nil {
 		fatal(err)
 	}
+}
+
+// withDocker switches to Docker mode after the user said yes. The default path
+// was only a guess; the real one comes from the container's mounts.
+func withDocker(o options) options {
+	o.docker, o.path = true, ""
+	return o
 }
 
 // explicitPath is the path the user typed, "" when they gave none.

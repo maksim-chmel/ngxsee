@@ -112,3 +112,13 @@ func TestExplicitPath(t *testing.T) {
 		t.Fatal("a path the user typed is explicit even if it equals the default")
 	}
 }
+
+// After "yes" the default /etc/nginx/nginx.conf must not be passed on as if the
+// user had typed it: it does not exist here, the container's mounts say where
+// the configuration is.
+func TestWithDockerForgetsTheDefaultPath(t *testing.T) {
+	o, _ := parseArgs(nil)
+	if o = withDocker(o); !o.docker || o.path != "" {
+		t.Fatalf("%+v", o)
+	}
+}
