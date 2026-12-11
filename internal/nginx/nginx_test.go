@@ -424,3 +424,69 @@ func TestInspectWritesNothing(t *testing.T) {
 		}
 	}
 }
+
+// nginx in Docker: the configuration names container paths, the files are
+// somewhere else on this machine.
+func TestMappedPaths(t *testing.T) {
+	host := t.TempDir()
+	write(t, host, map[string]string{
+		"config/nginx.conf":      "events {}\nhttp {\n include /etc/nginx/conf.d/*.conf;\n include sites/*.conf;\n}\n",
+		"config/conf.d/app.conf": "server { listen 443 ssl; server_name app.test; ssl_certificate /etc/letsencrypt/live/app/fullchain.pem; ssl_certificate_key k; }",
+		"config/sites/rel.conf":  "server { listen 80; server_name rel.test; }",
+	})
+	makeCert(t, filepath.Join(host, "certbot/live/app/fullchain.pem"), 60, "app.test")
+	maps := []Mapping{
+		{"/etc/nginx/conf.d", filepath.Join(host, "config/conf.d")},
+		{"/etc/nginx", filepath.Join(host, "config")},
+		{"/etc/letsencrypt", filepath.Join(host, "certbot")},
+	}
+	cfg, err := Load(filepath.Join(host, "config/nginx.conf"), maps...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Problems) != 0 {
+		t.Fatalf("problems: %v", cfg.Problems)
+	}
+	r := Inspect(cfg, time.Now())
+	if len(r.Sites) != 2 || len(r.Certs) != 1 || r.Certs[0].Err != "" {
+		t.Fatalf("sites %d certs %+v", len(r.Sites), r.Certs)
+	}
+	// without the mapping the same files are not found, and it says so
+	cfg, _ = Load(filepath.Join(host, "config/nginx.conf"))
+	if len(cfg.Problems) == 0 && len(Inspect(cfg, time.Now()).Sites) == 2 {
+		t.Fatal("without --map the container paths must not resolve")
+	}
+	// a mapping must not match a longer name: /etc/nginx-x is not under /etc/nginx
+	if got := (&Config{Maps: []Mapping{{"/etc/nginx", "/h"}}}).Resolve("/etc/nginx-x/a"); got != "/etc/nginx-x/a" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+// A file that is only inside the container image (mime.types) is expected to be
+// missing on this machine: a note, not a warning. A missing file that a mapping
+// covers, or any missing file without --map, is still a warning.
+func TestImageFileIsANoteNotAWarning(t *testing.T) {
+	host := t.TempDir()
+	write(t, host, map[string]string{
+		"nginx.conf": "events {}\nhttp {\n include /etc/nginx/mime.types;\n include /etc/nginx/conf.d/missing.conf;\n server { listen 80; server_name a.test; }\n}\n",
+	})
+	os.MkdirAll(filepath.Join(host, "conf.d"), 0o755)
+	cfg, _ := Load(filepath.Join(host, "nginx.conf"), Mapping{"/etc/nginx/conf.d", filepath.Join(host, "conf.d")})
+	warns, infos := 0, 0
+	for _, n := range Inspect(cfg, time.Now()).Notices {
+		if n.Warn {
+			warns++
+		} else if strings.Contains(n.Text, "mime.types") {
+			infos++
+		}
+	}
+	if infos != 1 || warns != 1 {
+		t.Fatalf("warnings %d, notes about mime.types %d (want 1 and 1): %v", warns, infos, cfg.Problems)
+	}
+	cfg, _ = Load(filepath.Join(host, "nginx.conf"))
+	for _, p := range cfg.Problems {
+		if p.Info {
+			t.Fatal("without a mapping nothing is expected to be missing")
+		}
+	}
+}

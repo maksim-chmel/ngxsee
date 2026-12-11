@@ -12,12 +12,13 @@ A Linux terminal UI that reads your nginx configuration and shows every site, wh
 curl -fsSL https://raw.githubusercontent.com/maksim-chmel/ngxsee/main/install.sh | sh   # install
 ngxsee                                                                                  # look at /etc/nginx/nginx.conf
 sudo ngxsee                                                                             # also read certificates only root can read
+sudo ngxsee -d                                                                          # nginx in Docker: pick the container
 ```
 
 ## Principles
 
 - **It looks; it does not change.** There is no option, key or mode that writes anything. A test presses every key and compares the files.
-- **It does not run programs or use the network.** It reads files. A test checks that the source does not import `os/exec` or `net/http`. Certificates are checked by reading the certificate file, not by connecting to the site.
+- **It does not run nginx or use the network.** It reads files. Without `--docker` (or your answer `y` when ngxsee asks whether nginx runs in Docker) it starts no program at all; with `--docker` it runs `docker ps` and `docker inspect`, both read-only. A test checks that nothing else can be run. Certificates are checked by reading the certificate file, not by connecting to the site.
 - **It never reads private keys.** It opens the file named by `ssl_certificate`, never `ssl_certificate_key`.
 - **An overview, not monitoring.** It shows the state now. It keeps no history, has no background service and sends no alerts.
 - **Honest limits.** [Limitations](#limitations) says what it does not do. `nginx -t` is still the judge of whether a configuration works.
@@ -48,8 +49,29 @@ make install
 ngxsee                          # /etc/nginx/nginx.conf
 ngxsee /srv/proxy/nginx         # another configuration: a directory (with nginx.conf in it) or a file
 ngxsee --status                 # print one reading and exit
+ngxsee -d                       # nginx in Docker, pick the container
 ngxsee --json                   # the same as JSON, for scripts and cron
 ```
+
+### nginx in Docker
+
+```sh
+sudo ngxsee -d                      # pick the container from a list
+sudo ngxsee -d --container web      # or name it
+```
+
+ngxsee reads files on this machine; it does not go into the container. With `-d` it asks Docker (`docker ps`, `docker inspect`, nothing else) which host paths the container mounts, and reads the configuration and certificates from there, translating the container's paths (`/etc/nginx/conf.d`, `/etc/letsencrypt/...`) to the host's. The container must get `/etc/nginx/nginx.conf` or `/etc/nginx` from this machine; if its configuration is only inside the image, ngxsee says so. You always pick the container yourself, even when only one is running. If there is no nginx configuration on this machine, ngxsee asks whether to look in Docker (the default answer is no). Docker usually needs root, hence `sudo`.
+
+By hand, without `-d`, say where the paths are with `--map CONTAINER_PATH=HOST_PATH` (repeatable; the host paths are the sources in `docker inspect NAME --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'`):
+
+```sh
+sudo ngxsee \
+  --map /etc/letsencrypt=/srv/nginx/certbot/conf \
+  --map /etc/nginx/conf.d=/srv/nginx/config/conf.d \
+  /srv/nginx/config/nginx.conf
+```
+
+The longest matching `--map` wins. Relative paths in the configuration (`include conf.d/*.conf;`) are taken as relative to `/etc/nginx`, as in the official image. `--map` can be added to `-d` for what the mounts do not cover. A mapping only changes where files are read from; it never writes.
 
 Flags go before the path. `ngxsee --help` prints this in short, and `?` inside the dashboard shows the keys and what the panels mean.
 
@@ -82,6 +104,7 @@ Limits keep a broken or hostile configuration from running away: 5 MiB per file,
 ## Limitations
 
 - Linux only.
+- In Docker mode it reads the copies of the files that the container mounts from this machine. Files that exist only inside the image (such as `/etc/nginx/mime.types`) are not read; ngxsee says so in a note.
 - It reads the files; it does not ask nginx. It does not know whether nginx is running, which configuration it loaded, or whether it accepts it. Use `nginx -t` for that.
 - Paths with variables (`ssl_certificate /etc/ssl/$host.crt;`) are not followed.
 - It does not check that a certificate chain is trusted, only the leaf: its dates and its names.

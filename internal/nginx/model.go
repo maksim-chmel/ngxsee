@@ -291,8 +291,8 @@ func (r *Report) readCerts() {
 	for si := range r.Sites {
 		for _, p := range r.Sites[si].CertPaths {
 			full := p
-			if !strings.Contains(p, "$") && !filepath.IsAbs(p) {
-				full = filepath.Join(r.Config.Prefix, p)
+			if !strings.Contains(p, "$") {
+				full = r.Config.Resolve(p)
 			}
 			ci, ok := index[full]
 			if !ok {
@@ -382,7 +382,7 @@ func (r *Report) add(warn bool, format string, a ...any) {
 
 func (r *Report) notices() {
 	for _, p := range r.Config.Problems {
-		r.add(true, "%s", p.String())
+		r.add(!p.Info, "%s", p.String())
 	}
 	if len(r.Sites) == 0 {
 		r.add(false, "no server blocks found in %s", r.Config.Main)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -35,6 +36,7 @@ type Config struct {
 	Prefix   string // directory that relative paths and includes are read from
 	Root     []Directive
 	Files    []string // every file that was read, in order
+	Maps     []Mapping
 	Problems []Problem
 }
 
@@ -43,6 +45,7 @@ type Problem struct {
 	File string
 	Line int
 	Text string
+	Info bool // true: expected, not a fault (a file that is only inside a container)
 }
 
 func (p Problem) String() string {
@@ -54,7 +57,7 @@ func (p Problem) String() string {
 
 // Load reads the configuration that starts at path. A directory means the
 // nginx.conf inside it. Problems with included files do not stop the rest.
-func Load(path string) (*Config, error) {
+func Load(path string, maps ...Mapping) (*Config, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -66,7 +69,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Config{Main: path, Prefix: filepath.Dir(path)}
+	c := &Config{Main: path, Prefix: filepath.Dir(path), Maps: sortMaps(maps)}
 	root, err := c.readFile(path, 0, map[string]bool{})
 	if err != nil {
 		return nil, err
@@ -149,15 +152,20 @@ func (c *Config) expand(dirs []Directive, depth int, active map[string]bool) []D
 			c.problem(d.File, d.Line, "include with a variable is not followed: %s", pattern)
 			continue
 		}
-		if !filepath.IsAbs(pattern) {
-			pattern = filepath.Join(c.Prefix, pattern)
-		}
+		pattern = c.Resolve(pattern)
 		matches, err := filepath.Glob(pattern)
 		if err != nil {
 			c.problem(d.File, d.Line, "bad include pattern %s", d.Args[0])
 			continue
 		}
 		if len(matches) == 0 && !strings.ContainsAny(pattern, "*?[") {
+			if _, isMapped := c.mapped(d.Args[0]); len(c.Maps) > 0 && filepath.IsAbs(d.Args[0]) && !isMapped {
+				// nginx in a container: this file is part of the image, not
+				// mounted from this machine, so it cannot be read here.
+				c.Problems = append(c.Problems, Problem{File: d.File, Line: d.Line, Info: true,
+					Text: fmt.Sprintf("%s is inside the container and was not read (it is not mounted from this machine)", d.Args[0])})
+				continue
+			}
 			c.problem(d.File, d.Line, "included file not found: %s", d.Args[0])
 			continue
 		}
@@ -347,4 +355,46 @@ func (p *parser) parseBlock(nest int, inBlock bool) ([]Directive, error) {
 		return nil, errors.New("a block is not closed: missing \"}\"")
 	}
 	return out, nil
+}
+
+// Mapping says that what nginx sees as From (a path inside a container) is
+// found at To on this machine. It only changes where files are read from.
+type Mapping struct{ From, To string }
+
+// ContainerPrefix is where nginx in the official image looks for relative paths.
+const ContainerPrefix = "/etc/nginx"
+
+func sortMaps(m []Mapping) []Mapping {
+	out := append([]Mapping(nil), m...)
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i].From) > len(out[j].From) })
+	return out
+}
+
+func (c *Config) mapped(p string) (string, bool) {
+	for _, m := range c.Maps {
+		if p == m.From {
+			return m.To, true
+		}
+		if strings.HasPrefix(p, strings.TrimSuffix(m.From, "/")+"/") {
+			return filepath.Join(m.To, p[len(m.From):]), true
+		}
+	}
+	return p, false
+}
+
+// Resolve turns a path written in the configuration into the path to read.
+// Relative paths are relative to the nginx prefix; with mappings that is the
+// container's /etc/nginx when a mapping covers it, otherwise the directory of
+// the main file.
+func (c *Config) Resolve(p string) string {
+	if !filepath.IsAbs(p) {
+		if len(c.Maps) > 0 {
+			if m, ok := c.mapped(filepath.Join(ContainerPrefix, p)); ok {
+				return m
+			}
+		}
+		return filepath.Join(c.Prefix, p)
+	}
+	m, _ := c.mapped(p)
+	return m
 }

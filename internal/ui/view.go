@@ -119,7 +119,12 @@ func (m Model) visibleRows() int {
 	return h - summaryH - 2
 }
 
-func (m Model) summaryTitle() string { return "ngxsee · read-only" }
+func (m Model) summaryTitle() string {
+	if m.source != "" {
+		return "ngxsee · read-only · " + printable(m.source)
+	}
+	return "ngxsee · read-only"
+}
 
 func (m Model) summaryLines(width int) []string {
 	if m.report == nil {

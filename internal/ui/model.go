@@ -45,6 +45,7 @@ const (
 
 // Model is the whole screen.
 type Model struct {
+	source string // "docker: name" when the files come from a container
 	path   string
 	load   func(path string, now time.Time) (*nginx.Report, error)
 	report *nginx.Report
@@ -72,8 +73,11 @@ type loadedMsg struct {
 type tickMsg time.Time
 
 // Load is the usual way to read a configuration.
-func Load(path string, now time.Time) (*nginx.Report, error) {
-	cfg, err := nginx.Load(path)
+func Load(path string, now time.Time) (*nginx.Report, error) { return LoadWith(path, nil, now) }
+
+// LoadWith is Load with path mappings (see nginx.Mapping).
+func LoadWith(path string, maps []nginx.Mapping, now time.Time) (*nginx.Report, error) {
+	cfg, err := nginx.Load(path, maps...)
 	if err != nil {
 		return nil, err
 	}
@@ -81,8 +85,8 @@ func Load(path string, now time.Time) (*nginx.Report, error) {
 }
 
 // New creates the screen for the configuration at path.
-func New(path string) Model {
-	return Model{path: path, load: Load}
+func New(path string, maps ...nginx.Mapping) Model {
+	return Model{path: path, load: func(p string, now time.Time) (*nginx.Report, error) { return LoadWith(p, maps, now) }}
 }
 
 func (m Model) fetch() tea.Cmd {
@@ -326,3 +330,6 @@ func (m *Model) clamp() {
 	}
 	m.top = min(max(m.top, 0), max(len(m.rows)-vis, 0))
 }
+
+// WithSource says where the files come from, for example "docker: web".
+func (m Model) WithSource(s string) Model { m.source = s; return m }

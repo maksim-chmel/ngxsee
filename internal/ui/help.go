@@ -29,7 +29,7 @@ func helpSections() []helpSection {
 			{"? h", "this help"},
 			{"q", "quit"},
 		}},
-		{title: "Read-only", note: "ngxsee only opens and reads files. It writes nothing, does not run nginx, does not talk to nginx and makes no network connections. It does not check whether nginx is running or whether it accepts the configuration: nginx -t is still the judge of that."},
+		{title: "Read-only", note: "ngxsee only opens and reads files. It writes nothing, does not run nginx, does not talk to nginx and makes no network connections. Only when started with -d does it run docker ps and docker inspect, to find where a container's files are on this machine. It does not check whether nginx is running or whether it accepts the configuration: nginx -t is still the judge of that."},
 		{title: "The dot in front of a site", entries: []helpEntry{
 			{"● green", "certificate valid for 30 days or more"},
 			{"● yellow", "expires in less than 30 days"},

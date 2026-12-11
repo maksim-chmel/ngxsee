@@ -15,8 +15,12 @@ reproduce. Do not send private keys.
 
 - It only reads files. It writes nothing and has no option that would. A test
   compares the files before and after.
-- It does not run nginx or any other program, and makes no network connections.
-  A test checks that the source does not import `os/exec` or `net/http`.
+- It does not run nginx, and makes no network connections. Without `--docker`
+  it starts no program at all. With `--docker` it runs `docker ps` and
+  `docker inspect` (both only read), looking for `docker` only in the system
+  directories. A test checks that `os/exec` is imported only by
+  `internal/docker`, that nothing else is run there, and that nothing imports
+  `net/http`.
 - It reads certificate files (`ssl_certificate`), never the private keys
   (`ssl_certificate_key`).
 - Text from configuration files and certificates is cleaned of control

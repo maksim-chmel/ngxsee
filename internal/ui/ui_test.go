@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -246,7 +247,7 @@ func TestUnreadableConfigShowsError(t *testing.T) {
 
 func TestStatusTable(t *testing.T) {
 	var b bytes.Buffer
-	if err := Status(fixture(t), false, &b); err != nil {
+	if err := Status(fixture(t), false, &b, ""); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -259,7 +260,7 @@ func TestStatusTable(t *testing.T) {
 
 func TestStatusJSON(t *testing.T) {
 	var b bytes.Buffer
-	if err := Status(fixture(t), true, &b); err != nil {
+	if err := Status(fixture(t), true, &b, ""); err != nil {
 		t.Fatal(err)
 	}
 	var v struct {
@@ -285,7 +286,7 @@ func TestStatusEmptyConfigSaysSo(t *testing.T) {
 	p := filepath.Join(dir, "nginx.conf")
 	os.WriteFile(p, []byte("events {}\nhttp {\n}\n"), 0o644)
 	var b bytes.Buffer
-	if err := Status(p, false, &b); err != nil {
+	if err := Status(p, false, &b, ""); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(b.String(), "Nothing needs attention.") {
@@ -315,8 +316,8 @@ func TestNeverWrites(t *testing.T) {
 		_ = m.View()
 	}
 	var b bytes.Buffer
-	Status(path, true, &b)
-	Status(path, false, &b)
+	Status(path, true, &b, "")
+	Status(path, false, &b, "")
 	after := snap()
 	if len(before) != len(after) {
 		t.Fatal("files were added or removed")
@@ -328,36 +329,51 @@ func TestNeverWrites(t *testing.T) {
 	}
 }
 
-// ngxsee promises it does not run programs. Nothing in the source may import
-// os/exec or net/http, and it must not open connections or look up names.
+// ngxsee promises that it starts programs only with --docker, and then only
+// docker ps and docker inspect. os/exec may be imported by internal/docker and
+// nowhere else, and there it may run nothing but those two commands. Nothing
+// may import net/http, open connections or look up names.
 func TestPromiseNoExecNoNetwork(t *testing.T) {
-	banned := map[string]bool{`"os/exec"`: true, `"net/http"`: true, `"net/rpc"`: true, `"net/smtp"`: true, `"syscall"`: true}
-	for _, root := range []string{"../../main.go", "../ui", "../nginx"} {
-		var files []string
-		if strings.HasSuffix(root, ".go") {
-			files = []string{root}
-		} else {
-			fs, _ := filepath.Glob(filepath.Join(root, "*.go"))
-			files = fs
+	banned := map[string]bool{`"net/http"`: true, `"net/rpc"`: true, `"net/smtp"`: true, `"syscall"`: true}
+	files, _ := filepath.Glob("../../*.go")
+	for _, dir := range []string{"../ui", "../nginx", "../docker"} {
+		fs, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+		files = append(files, fs...)
+	}
+	runs := regexp.MustCompile(`exec\.Command\(cli, "(\w+)"`)
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
 		}
-		for _, f := range files {
-			if strings.HasSuffix(f, "_test.go") {
-				continue
+		src, _ := os.ReadFile(f)
+		for _, call := range []string{"net.Dial", "net.Listen", "net.Lookup", "net.Resolver"} {
+			if strings.Contains(string(src), call) {
+				t.Errorf("%s uses %s", f, call)
 			}
-			src, _ := os.ReadFile(f)
-			for _, call := range []string{"net.Dial", "net.Listen", "net.Lookup", "net.Resolver", "net.LookupHost"} {
-				if strings.Contains(string(src), call) {
-					t.Errorf("%s uses %s", f, call)
+		}
+		af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, im := range af.Imports {
+			switch {
+			case banned[im.Path.Value]:
+				t.Errorf("%s imports %s", f, im.Path.Value)
+			case im.Path.Value == `"os/exec"` && filepath.Base(filepath.Dir(f)) != "docker":
+				t.Errorf("%s imports os/exec; only internal/docker may", f)
+			}
+		}
+		if filepath.Base(filepath.Dir(f)) == "docker" {
+			all := strings.Count(string(src), "exec.Command(")
+			ok := 0
+			for _, m := range runs.FindAllStringSubmatch(string(src), -1) {
+				if m[1] != "ps" && m[1] != "inspect" {
+					t.Errorf("%s runs docker %s", f, m[1])
 				}
+				ok++
 			}
-			af, err := parser.ParseFile(token.NewFileSet(), f, nil, parser.ImportsOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, im := range af.Imports {
-				if banned[im.Path.Value] {
-					t.Errorf("%s imports %s", f, im.Path.Value)
-				}
+			if all != ok {
+				t.Errorf("%s: every exec.Command must be `exec.Command(cli, \"ps\"|\"inspect\", ...)`", f)
 			}
 		}
 	}

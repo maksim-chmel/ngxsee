@@ -13,11 +13,12 @@ import (
 
 // Status reads the configuration once and prints it, without the dashboard.
 // It returns an error only when nothing could be read at all.
-func Status(path string, asJSON bool, w io.Writer) error {
-	return status(path, asJSON, w, Load, time.Now())
+func Status(path string, asJSON bool, w io.Writer, source string, maps ...nginx.Mapping) error {
+	load := func(p string, now time.Time) (*nginx.Report, error) { return LoadWith(p, maps, now) }
+	return status(path, asJSON, w, source, load, time.Now())
 }
 
-func status(path string, asJSON bool, w io.Writer, load func(string, time.Time) (*nginx.Report, error), now time.Time) error {
+func status(path string, asJSON bool, w io.Writer, source string, load func(string, time.Time) (*nginx.Report, error), now time.Time) error {
 	rep, err := load(path, now)
 	if err != nil {
 		return err
@@ -25,9 +26,9 @@ func status(path string, asJSON bool, w io.Writer, load func(string, time.Time) 
 	m := Model{path: path, report: rep}
 	m.rebuild()
 	if asJSON {
-		return writeJSON(w, rep, m.all)
+		return writeJSON(w, rep, m.all, source)
 	}
-	return writeTable(w, rep, m.all)
+	return writeTable(w, rep, m.all, source)
 }
 
 func stateName(h health) string {
@@ -42,12 +43,15 @@ func stateName(h health) string {
 	return "none"
 }
 
-func writeTable(w io.Writer, rep *nginx.Report, rows []row) error {
+func writeTable(w io.Writer, rep *nginx.Report, rows []row, source string) error {
 	warns := 0
 	for _, n := range rep.Notices {
 		if n.Warn {
 			warns++
 		}
+	}
+	if source != "" {
+		fmt.Fprintf(w, "Source:   %s\n", printable(source))
 	}
 	fmt.Fprintf(w, "Config:   %s\n", printable(rep.Config.Main))
 	fmt.Fprintf(w, "Sites:    %d   Certificates: %d   Files read: %d\n", len(rep.Sites), len(rep.Certs), len(rep.Config.Files))
@@ -131,8 +135,9 @@ func nonNil(s []string) []string {
 	return s
 }
 
-func writeJSON(w io.Writer, rep *nginx.Report, rows []row) error {
+func writeJSON(w io.Writer, rep *nginx.Report, rows []row, source string) error {
 	out := struct {
+		Source       string       `json:"source,omitempty"`
 		Config       string       `json:"config"`
 		Files        int          `json:"files_read"`
 		At           string       `json:"read_at"`
@@ -140,7 +145,7 @@ func writeJSON(w io.Writer, rep *nginx.Report, rows []row) error {
 		Certificates []jsonCert   `json:"certificates"`
 		Attention    []jsonNotice `json:"attention"`
 	}{
-		Config: rep.Config.Main, Files: len(rep.Config.Files), At: rep.At.UTC().Format(time.RFC3339),
+		Source: source, Config: rep.Config.Main, Files: len(rep.Config.Files), At: rep.At.UTC().Format(time.RFC3339),
 		Sites: []jsonSite{}, Certificates: []jsonCert{}, Attention: []jsonNotice{},
 	}
 	for _, r := range rows {
