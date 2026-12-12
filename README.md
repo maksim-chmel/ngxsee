@@ -7,7 +7,7 @@
 [![CI](https://github.com/maksim-chmel/ngxsee/actions/workflows/ci.yml/badge.svg)](https://github.com/maksim-chmel/ngxsee/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/maksim-chmel/ngxsee?sort=semver&color=2DB36A)](https://github.com/maksim-chmel/ngxsee/releases)
 [![License: MIT](https://img.shields.io/github/license/maksim-chmel/ngxsee?color=2DB36A)](LICENSE)
-[![Go version](https://img.shields.io/github/go-mod-go-version/maksim-chmel/ngxsee?color=2DB36A)](go.mod)
+[![Go version](https://img.shields.io/github/go-mod/go-version/maksim-chmel/ngxsee?color=2DB36A)](go.mod)
 ![Platform: Linux](https://img.shields.io/badge/platform-linux-2DB36A)
 ![Mode: read-only](https://img.shields.io/badge/mode-read--only-2DB36A)
 [![Signed releases](https://img.shields.io/badge/releases-signed%20with%20cosign-2DB36A)](#verifying-a-download)
