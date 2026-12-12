@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- go.mod: removed replace directives, so `go install github.com/see-tools/ngxsee@latest` works.
+
 ## 0.1.0
 
 First public version.
