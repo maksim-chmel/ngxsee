@@ -1,10 +1,35 @@
+<div align="center">
+
 # ngxsee
 
 **See your nginx sites and certificates at a glance. It only reads.**
 
+[![CI](https://github.com/maksim-chmel/ngxsee/actions/workflows/ci.yml/badge.svg)](https://github.com/maksim-chmel/ngxsee/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/maksim-chmel/ngxsee?sort=semver&color=2DB36A)](https://github.com/maksim-chmel/ngxsee/releases)
+[![License: MIT](https://img.shields.io/github/license/maksim-chmel/ngxsee?color=2DB36A)](LICENSE)
+[![Go version](https://img.shields.io/github/go-mod-go-version/maksim-chmel/ngxsee?color=2DB36A)](go.mod)
+![Platform: Linux](https://img.shields.io/badge/platform-linux-2DB36A)
+![Mode: read-only](https://img.shields.io/badge/mode-read--only-2DB36A)
+[![Signed releases](https://img.shields.io/badge/releases-signed%20with%20cosign-2DB36A)](#verifying-a-download)
+
+[Quick start](#quick-start) · [Principles](#principles) · [Install](#install) · [Usage](#usage) · [nginx in Docker](#nginx-in-docker) · [Limitations](#limitations)
+
+<img src="docs/demo.gif" alt="ngxsee: a list of sites with the days left on each certificate, the selected site's details, what needs attention and the certificates sorted by expiry" width="860">
+
+</div>
+
 A Linux terminal UI that reads your nginx configuration and shows every site, where its traffic goes and when its certificate expires. It writes nothing, does not run nginx and makes no network connections.
 
-![ngxsee](docs/demo.gif)
+## At a glance
+
+| You want to know | ngxsee shows |
+| --- | --- |
+| Which sites does this server have? | Every `server` block of `http` and `stream`, with names, ports and the file and line |
+| Where does the traffic go? | The redirect, the `root`, or the backends (`proxy_pass`, `fastcgi_pass`, `grpc_pass`, `uwsgi_pass`, upstreams spelled out) |
+| When do certificates expire? | Days left for each certificate, the soonest first, in green, yellow and red |
+| What is wrong? | Expiring, expired or unreadable certificates, a certificate that does not match the name, `ssl` without a certificate, duplicate server names, sites that are not enabled |
+| Is nginx in Docker? | `sudo ngxsee -d`: pick the container, and the files are found from its mounts |
+| Can I use it in a script? | `--status` for a table, `--json` for scripts and cron |
 
 ## Quick start
 
@@ -143,4 +168,8 @@ Tests use temporary configurations and generated certificates; they need no root
 
 ## License
 
-MIT
+[MIT](LICENSE)
+
+---
+
+nginx is a trademark of F5, Inc. ngxsee is an independent project and is not affiliated with or endorsed by F5 or the nginx project.
