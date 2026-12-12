@@ -17,9 +17,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/maksim-chmel/ngxsee/internal/docker"
-	"github.com/maksim-chmel/ngxsee/internal/nginx"
-	"github.com/maksim-chmel/ngxsee/internal/ui"
+	"github.com/see-tools/ngxsee/internal/docker"
+	"github.com/see-tools/ngxsee/internal/nginx"
+	"github.com/see-tools/ngxsee/internal/ui"
 )
 
 var version = "dev"
@@ -65,7 +65,7 @@ In the dashboard, press ? for the keys and what the panels mean.
 Notes:
   Flags go before the path: ngxsee --json /etc/nginx
   Exit status: 0 success, 1 error, 2 wrong command line. With --check see above.
-  Documentation: https://github.com/maksim-chmel/ngxsee#readme
+  Documentation: https://github.com/see-tools/ngxsee#readme
 `
 
 type options struct {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/maksim-chmel/ngxsee/internal/nginx"
+	"github.com/see-tools/ngxsee/internal/nginx"
 )
 
 const (

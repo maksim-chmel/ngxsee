@@ -1,9 +1,9 @@
 #!/bin/sh
 # Installs the latest ngxsee release for this machine.
-#   curl -fsSL https://raw.githubusercontent.com/maksim-chmel/ngxsee/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/see-tools/ngxsee/main/install.sh | sh
 set -eu
 
-REPO="${NGXSEE_REPO:-maksim-chmel/ngxsee}"
+REPO="${NGXSEE_REPO:-see-tools/ngxsee}"
 BIN_DIR="${BIN_DIR:-/usr/local/bin}"
 
 # Everything is inside a function that is called on the last line: if the

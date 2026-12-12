@@ -8,7 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/maksim-chmel/ngxsee/internal/nginx"
+	"github.com/see-tools/ngxsee/internal/nginx"
 )
 
 const refreshEvery = 5 * time.Second

@@ -25,7 +25,7 @@ nfpms:
     formats: [deb]
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Arch }}"
     maintainer: maksim-chmel <maksim-chmel@users.noreply.github.com>
-    homepage: https://github.com/maksim-chmel/ngxsee
+    homepage: https://github.com/see-tools/ngxsee
     description: See your nginx sites and certificates at a glance. It only reads.
     license: MIT
     section: httpd

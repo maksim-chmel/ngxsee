@@ -8,7 +8,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/maksim-chmel/ngxsee/internal/nginx"
+	"github.com/see-tools/ngxsee/internal/nginx"
 )
 
 // Status reads the configuration once and prints it, without the dashboard.
