@@ -2,3 +2,6 @@
 /dist/
 cover.out
 .DS_Store
+
+# made by goreleaser from man/ngxsee.1
+man/*.gz

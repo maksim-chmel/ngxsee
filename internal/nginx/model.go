@@ -38,6 +38,7 @@ type Site struct {
 	Locations int
 	CertPaths []string
 	HasSSL    bool
+	Logs      []Log // access_log and error_log; see logs.go
 }
 
 // Name is what the list shows for the site.
@@ -90,7 +91,8 @@ type Report struct {
 	Sites    []Site
 	Certs    []Cert
 	Notices  []Notice
-	Unlinked []string // files in sites-available that sites-enabled does not point to
+	Unlinked []string     // files in sites-available that sites-enabled does not point to
+	Flagged  map[int]bool // indexes into Sites that a line of Notices is about
 }
 
 const (
@@ -100,25 +102,33 @@ const (
 
 // Inspect builds the report: sites, certificates and what needs attention.
 func Inspect(cfg *Config, now time.Time) *Report {
-	r := &Report{Config: cfg, At: now}
+	r := &Report{Config: cfg, At: now, Flagged: map[int]bool{}}
 	ups := map[string][]string{}
 	collectUpstreams(cfg.Root, ups)
+	mainErr := targets(cfg.Root, "error_log")
 	for _, d := range cfg.Root {
 		if d.Name == "http" || d.Name == "stream" {
-			ctx := context{kind: d.Name, certs: values(d.Block, "ssl_certificate"), ups: ups}
+			ctx := context{kind: d.Name, certs: values(d.Block, "ssl_certificate"), ups: ups,
+				access: targets(d.Block, "access_log"), errlog: targets(d.Block, "error_log")}
+			if len(ctx.errlog) == 0 {
+				ctx.errlog = mainErr
+			}
 			r.walk(d.Block, ctx)
 		}
 	}
 	r.readCerts()
+	r.checkLogs()
 	r.FindUnlinked()
 	r.notices()
 	return r
 }
 
 type context struct {
-	kind  string
-	certs []string
-	ups   map[string][]string
+	kind   string
+	certs  []string
+	ups    map[string][]string
+	access []string // access_log and error_log set above the server
+	errlog []string
 }
 
 func values(block []Directive, name string) []string {
@@ -204,6 +214,7 @@ func buildSite(d Directive, ctx context) Site {
 		certs = ctx.certs
 	}
 	s.CertPaths = certs
+	s.Logs = siteLogs(d, ctx)
 	return s
 }
 
@@ -380,6 +391,9 @@ func (r *Report) add(warn bool, format string, a ...any) {
 	r.Notices = append(r.Notices, Notice{Warn: warn, Text: fmt.Sprintf(format, a...)})
 }
 
+// flag marks a site as one that a line of "needs attention" is about.
+func (r *Report) flag(si int) { r.Flagged[si] = true }
+
 func (r *Report) notices() {
 	for _, p := range r.Config.Problems {
 		r.add(!p.Info, "%s", p.String())
@@ -389,6 +403,7 @@ func (r *Report) notices() {
 	}
 	for _, c := range r.Certs {
 		who := r.certUsers(c)
+		before := len(r.Notices)
 		switch {
 		case c.Err != "":
 			r.add(true, "%s: %s%s", c.Path, c.Err, who)
@@ -399,19 +414,27 @@ func (r *Report) notices() {
 		case c.DaysLeft(r.At) < SoonDays:
 			r.add(false, "%s expires %s%s", c.Subject, inDays(c.DaysLeft(r.At)), who)
 		}
+		if len(r.Notices) > before {
+			for _, si := range c.Sites {
+				r.flag(si)
+			}
+		}
 		for _, si := range c.Sites {
 			for _, n := range r.Sites[si].Names {
 				if name, ok := checkable(n); ok && c.leaf != nil && c.leaf.VerifyHostname(name) != nil {
 					r.add(true, "the certificate %s does not cover %s", filepath.Base(c.Path), name)
+					r.flag(si)
 				}
 			}
 		}
 	}
-	for _, s := range r.Sites {
+	for si, s := range r.Sites {
 		if s.HasSSL && len(s.CertPaths) == 0 {
 			r.add(true, "%s listens with ssl but has no ssl_certificate (%s:%d)", s.Name(), filepath.Base(s.File), s.Line)
+			r.flag(si)
 		}
 	}
+	r.logNotices()
 	r.conflicts()
 	for _, u := range r.Unlinked {
 		r.add(false, "%s is in sites-available but not enabled", u)
@@ -419,9 +442,12 @@ func (r *Report) notices() {
 	sort.SliceStable(r.Notices, func(i, j int) bool { return r.Notices[i].Warn && !r.Notices[j].Warn })
 }
 
-func (r *Report) certUsers(c Cert) string {
+func (r *Report) certUsers(c Cert) string { return r.siteList(c.Sites) }
+
+// siteList is " (a, b and 3 more)" for the sites with these indexes.
+func (r *Report) siteList(sites []int) string {
 	var names []string
-	for _, si := range c.Sites {
+	for _, si := range sites {
 		names = append(names, r.Sites[si].Name())
 	}
 	if len(names) == 0 {
@@ -450,9 +476,9 @@ func (r *Report) conflicts() {
 		port       int
 		name       string
 	}
-	first := map[key]Site{}
+	first := map[key]int{}
 	reported := map[key]bool{}
-	for _, s := range r.Sites {
+	for si, s := range r.Sites {
 		for _, l := range s.Listens {
 			addr := l.Addr
 			if addr == "" || addr == "*" || addr == "0.0.0.0" {
@@ -464,8 +490,11 @@ func (r *Report) conflicts() {
 			}
 			for _, n := range names {
 				k := key{s.Kind, addr, l.Port, n}
-				if prev, ok := first[k]; ok && !reported[k] && (prev.File != s.File || prev.Line != s.Line) {
+				if pi, ok := first[k]; ok && !reported[k] && (r.Sites[pi].File != s.File || r.Sites[pi].Line != s.Line) {
+					prev := r.Sites[pi]
 					reported[k] = true
+					r.flag(pi)
+					r.flag(si)
 					shown := n
 					if shown == "" {
 						shown = "(no server_name)"
@@ -473,7 +502,7 @@ func (r *Report) conflicts() {
 					r.add(true, "two servers answer %s on port %d: %s:%d and %s:%d", shown, l.Port,
 						filepath.Base(prev.File), prev.Line, filepath.Base(s.File), s.Line)
 				} else if !ok {
-					first[k] = s
+					first[k] = si
 				}
 			}
 		}

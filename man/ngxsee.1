@@ -1,0 +1,148 @@
+.TH NGXSEE 1 "December 2026" "ngxsee" "User Commands"
+.SH NAME
+ngxsee \- see your nginx sites and certificates at a glance
+.SH SYNOPSIS
+.B ngxsee
+[\fIflags\fR] [\fIpath\fR]
+.SH DESCRIPTION
+.B ngxsee
+is a terminal dashboard for an nginx configuration.
+It lists the sites (every server block of http and stream),
+where their traffic goes, the days each certificate has left,
+the log files they write to, and what needs attention.
+.PP
+It only reads files.
+It writes nothing, does not run nginx, does not talk to nginx and makes no network connections.
+Only with \fB\-d\fR it runs
+.B docker ps
+and
+.BR "docker inspect" ,
+nothing else.
+It does not check whether nginx is running or accepts the configuration:
+.B "nginx \-t"
+remains the judge of that.
+.PP
+.I path
+is the main configuration file or a directory with an nginx.conf in it.
+The default is /etc/nginx/nginx.conf.
+Flags go before the path.
+.SH OPTIONS
+.TP
+.B \-\-status
+Print one reading and exit, without the dashboard.
+.TP
+.B \-\-json
+The same as JSON, for scripts (implies \fB\-\-status\fR).
+.TP
+.B \-\-check
+Like \fB\-\-status\fR, and the exit status tells whether anything is wrong.
+See EXIT STATUS.
+.TP
+.BR \-d ", " \-\-docker
+nginx runs in a Docker container: pick it from a list.
+ngxsee finds the files of the container on this machine from the container's mounts.
+.TP
+.BI \-\-container " NAME"
+The name of the container, instead of the list (needs \fB\-d\fR).
+.TP
+.BI \-\-map " A=B"
+By hand: what nginx sees as path A is at path B on this machine.
+It can be given several times.
+It is not needed with \fB\-d\fR.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-h ", " \-\-help
+Show the help.
+.SH KEYS
+In the dashboard:
+.TP
+.B "Up, Down, j, k, PgUp, PgDn, g, G"
+Select a site.
+.TP
+.B /
+Search by name, address, backend or file.
+Enter keeps the search, Esc clears it.
+.TP
+.B a
+Show only the sites that a line of "needs attention" is about.
+Pressing it again shows all sites.
+Esc clears this filter and the search.
+.TP
+.B s
+Change the order: file order, name, expiry.
+.TP
+.B r
+Read the files again now.
+They are also read every 5 seconds.
+.TP
+.B "? or h"
+Help.
+.TP
+.B q
+Quit.
+.SH EXIT STATUS
+Without \fB\-\-check\fR:
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Error, for example the configuration cannot be read.
+.TP
+.B 2
+Wrong command line.
+.PP
+With \fB\-\-check\fR:
+.TP
+.B 0
+No warnings.
+Notes are not warnings.
+.TP
+.B 1
+There are warnings.
+.TP
+.B 2
+The configuration could not be read, or the command line is wrong.
+.PP
+\fB\-\-status\fR and \fB\-\-json\fR alone always exit with 0 when they could read the configuration.
+.SH LOGS
+For every site ngxsee shows its access_log and error_log (also those of its locations,
+and those it inherits).
+It only looks whether the file exists, and whether its directory exists.
+It never opens a log or reads what is in it.
+A log whose directory does not exist is a warning, because nginx does not accept such a configuration.
+A file that is not there yet is fine: nginx creates it.
+Relative paths, paths with variables, and \fBoff\fR, \fBstderr\fR, \fBsyslog:\fR, \fBmemory:\fR and /dev/ are not checked.
+.SH EXAMPLES
+.TP
+.B ngxsee
+Look at /etc/nginx/nginx.conf.
+.TP
+.B sudo ngxsee
+Also read certificates that only root may read.
+.TP
+.B ngxsee /srv/proxy/nginx
+A configuration in another place.
+.TP
+.B sudo ngxsee \-d
+nginx in Docker: pick the container.
+.TP
+.B ngxsee \-\-check >/dev/null || echo "nginx needs a look"
+In a cron job or a script.
+.TP
+.B ngxsee \-\-json | jq \-r \(aq.attention[].text\(aq
+The lines of "needs attention" as text.
+.SH FILES
+.TP
+.I /etc/nginx/nginx.conf
+The default configuration.
+.SH SEE ALSO
+.BR nginx (8),
+.BR docker (1)
+.PP
+Documentation and source: https://github.com/maksim-chmel/ngxsee
+.SH TRADEMARKS
+nginx is a trademark of F5, Inc.
+ngxsee is an independent project and is not affiliated with or endorsed by F5, Inc.

@@ -247,7 +247,7 @@ func TestUnreadableConfigShowsError(t *testing.T) {
 
 func TestStatusTable(t *testing.T) {
 	var b bytes.Buffer
-	if err := Status(fixture(t), false, &b, ""); err != nil {
+	if _, err := Status(fixture(t), false, &b, ""); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()
@@ -260,7 +260,7 @@ func TestStatusTable(t *testing.T) {
 
 func TestStatusJSON(t *testing.T) {
 	var b bytes.Buffer
-	if err := Status(fixture(t), true, &b, ""); err != nil {
+	if _, err := Status(fixture(t), true, &b, ""); err != nil {
 		t.Fatal(err)
 	}
 	var v struct {
@@ -286,7 +286,7 @@ func TestStatusEmptyConfigSaysSo(t *testing.T) {
 	p := filepath.Join(dir, "nginx.conf")
 	os.WriteFile(p, []byte("events {}\nhttp {\n}\n"), 0o644)
 	var b bytes.Buffer
-	if err := Status(p, false, &b, ""); err != nil {
+	if _, err := Status(p, false, &b, ""); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(b.String(), "Nothing needs attention.") {
@@ -376,5 +376,124 @@ func TestPromiseNoExecNoNetwork(t *testing.T) {
 				t.Errorf("%s: every exec.Command must be `exec.Command(cli, \"ps\"|\"inspect\", ...)`", f)
 			}
 		}
+	}
+}
+
+func names(m Model) []string {
+	var out []string
+	for _, r := range m.rows {
+		out = append(out, r.site.Name())
+	}
+	return out
+}
+
+func TestAttentionKeyShowsOnlyTroubledSites(t *testing.T) {
+	m := ready(t, fixture(t), 120, 36)
+	if len(m.rows) != 5 {
+		t.Fatalf("rows = %d", len(m.rows))
+	}
+	m = key(m, "a")
+	got := strings.Join(names(m), " ")
+	if len(m.rows) != 3 || strings.Contains(got, "good.test") {
+		t.Fatalf("only the sites with a problem: %s", got)
+	}
+	if !strings.Contains(m.View(), "needs attention") {
+		t.Error("the list must say that it is filtered")
+	}
+	// it works together with the search
+	m = key(key(key(m, "/"), "o"), "l")
+	m = key(m, "enter")
+	if got := names(m); len(got) != 1 || got[0] != "old.test" {
+		t.Fatalf("search inside the filter: %v", got)
+	}
+	// Esc clears both
+	m = key(m, "esc")
+	if m.attention || m.filter != "" || len(m.rows) != 5 {
+		t.Fatalf("esc must clear the filter and the search: %+v", names(m))
+	}
+	// a again shows everything
+	m = key(key(m, "a"), "a")
+	if len(m.rows) != 5 {
+		t.Fatal("a toggles")
+	}
+}
+
+func TestAttentionKeyWhenAllIsWell(t *testing.T) {
+	dir := t.TempDir()
+	makeCert(t, filepath.Join(dir, "a.crt"), 80, "a.test")
+	conf := "http { server { listen 443 ssl; server_name a.test; ssl_certificate " + dir + "/a.crt; ssl_certificate_key k; } }"
+	p := filepath.Join(dir, "nginx.conf")
+	os.WriteFile(p, []byte(conf), 0o644)
+	m := key(ready(t, p, 100, 30), "a")
+	if len(m.rows) != 0 || !strings.Contains(m.View(), "no site needs attention") {
+		t.Fatalf("an empty filter must say why:\n%s", m.View())
+	}
+	// the filter survives a new reading
+	mod, _ := m.Update(loadedMsg{m.report, nil})
+	if m = mod.(Model); !m.attention {
+		t.Fatal("a reload must keep the filter")
+	}
+}
+
+func TestAttentionKeyIsInTheHelp(t *testing.T) {
+	var found bool
+	for _, s := range helpSections() {
+		for _, e := range s.entries {
+			if e.key == "a" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("the key a must be in the help")
+	}
+}
+
+func TestDetailsShowLogs(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "logs"), 0o755)
+	conf := "http { server { listen 80; server_name a.test; access_log " + dir + "/logs/a.log; error_log /ngxsee-test-gone/e.log; } }"
+	p := filepath.Join(dir, "nginx.conf")
+	os.WriteFile(p, []byte(conf), 0o644)
+	m := ready(t, p, 160, 40)
+	v := m.View()
+	for _, s := range []string{"Logs", "not created yet", "directory missing", "the directory for the log files does not exist"} {
+		if !strings.Contains(v, s) {
+			t.Errorf("the screen lacks %q:\n%s", s, v)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "logs", "a.log")); err == nil {
+		t.Fatal("a log file was created")
+	}
+}
+
+func TestStatusCountsWarningsAndListsLogs(t *testing.T) {
+	var b bytes.Buffer
+	n, err := Status(fixture(t), true, &b, "")
+	if err != nil || n == 0 {
+		t.Fatalf("the fixture has warnings: %d %v", n, err)
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "nginx.conf")
+	os.WriteFile(p, []byte("http { server { listen 80; server_name a.test; access_log /ngxsee-test-gone/a.log; } }"), 0o644)
+	b.Reset()
+	if n, err = Status(p, true, &b, ""); err != nil || n != 1 {
+		t.Fatalf("a missing log directory is one warning: %d %v", n, err)
+	}
+	var v struct {
+		Sites []struct {
+			Logs []struct{ Kind, Target, State string } `json:"logs"`
+		} `json:"sites"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &v); err != nil || len(v.Sites[0].Logs) != 1 || v.Sites[0].Logs[0].State != "directory missing" {
+		t.Fatalf("%v %s", err, b.String())
+	}
+	// only notes: no warnings
+	os.WriteFile(p, []byte("http { server { listen 80; server_name a.test; } }"), 0o644)
+	if n, err = Status(p, false, &b, ""); err != nil || n != 0 {
+		t.Fatalf("no warnings expected: %d %v", n, err)
+	}
+	if _, err = Status(filepath.Join(dir, "nope.conf"), false, &b, ""); err == nil {
+		t.Fatal("an unreadable configuration is an error")
 	}
 }

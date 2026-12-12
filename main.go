@@ -37,6 +37,7 @@ Examples:
   sudo ngxsee                  also read certificates that only root may read
   ngxsee -d                    nginx in Docker: pick the container from a list
   ngxsee --status              print one reading and exit (--json for scripts)
+  ngxsee --check >/dev/null    for cron and scripts: the exit status says if all is well
 
 Docker:
   -d, --docker       nginx runs in a Docker container: pick it from a list; ngxsee finds
@@ -49,6 +50,8 @@ What ngxsee does:
   (nothing)          shows the dashboard
       --status       prints the state once and exits, without the dashboard
       --json         the same as JSON for scripts (implies --status)
+      --check        --status, and the exit status tells: 0 no warnings, 1 warnings,
+                     2 it could not read the configuration (notes are not warnings)
 
 Other:
   -h, --help         show this help
@@ -61,13 +64,14 @@ In the dashboard, press ? for the keys and what the panels mean.
 
 Notes:
   Flags go before the path: ngxsee --json /etc/nginx
-  Exit status: 0 success, 1 error, 2 wrong command line.
+  Exit status: 0 success, 1 error, 2 wrong command line. With --check see above.
   Documentation: https://github.com/maksim-chmel/ngxsee#readme
 `
 
 type options struct {
 	path         string
 	status, json bool
+	check        bool
 	version      bool
 	maps         []nginx.Mapping
 	docker       bool
@@ -99,6 +103,7 @@ func parseArgs(args []string) (options, error) {
 	fs.SetOutput(io.Discard)
 	fs.BoolVar(&o.status, "status", false, "")
 	fs.BoolVar(&o.json, "json", false, "")
+	fs.BoolVar(&o.check, "check", false, "")
 	fs.BoolVar(&o.version, "version", false, "")
 	fs.Var(mapFlag{&o.maps}, "map", "")
 	fs.BoolVar(&o.docker, "docker", false, "")
@@ -110,7 +115,7 @@ func parseArgs(args []string) (options, error) {
 	if o.container != "" && !o.docker {
 		return o, errors.New("--container requires --docker")
 	}
-	o.status = o.status || o.json
+	o.status = o.status || o.json || o.check
 	if fs.NArg() > 1 {
 		return o, fmt.Errorf("unexpected argument %q: flags go before the path, e.g. ngxsee --json /etc/nginx", fs.Arg(1))
 	}
@@ -135,6 +140,9 @@ func main() {
 	if o.version {
 		fmt.Println("ngxsee", version)
 		return
+	}
+	if o.check {
+		failCode = 2 // for a script "could not read" must differ from "warnings" (1)
 	}
 	if runtime.GOOS != "linux" {
 		fatal(errors.New("ngxsee supports Linux only"))
@@ -170,8 +178,12 @@ func main() {
 		o.path, o.maps, source = path, append(maps, o.maps...), "docker: "+c.Name
 	}
 	if o.status {
-		if err := ui.Status(o.path, o.json, os.Stdout, source, o.maps...); err != nil {
+		warns, err := ui.Status(o.path, o.json, os.Stdout, source, o.maps...)
+		if err != nil {
 			fatal(err)
+		}
+		if o.check && warns > 0 {
+			os.Exit(1)
 		}
 		return
 	}
@@ -246,7 +258,10 @@ func chooseContainer(name string) (docker.Container, error) {
 	return list[i], nil
 }
 
+// failCode is the exit status of an error: 1, and 2 with --check.
+var failCode = 1
+
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "ngxsee:", err)
-	os.Exit(1)
+	os.Exit(failCode)
 }

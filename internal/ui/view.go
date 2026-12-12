@@ -67,7 +67,7 @@ func (m Model) keyBar() string {
 	if m.helping {
 		return hint("↑↓", "scroll") + hint("esc", "close help") + hint("q", "close")
 	}
-	hints := []string{hint("↑↓", "select"), hint("/", "search"), hint("s", "sort"), hint("r", "reload")}
+	hints := []string{hint("↑↓", "select"), hint("/", "search"), hint("a", "attention"), hint("s", "sort"), hint("r", "reload")}
 	tail := hint("?", "help") + hint("q", "quit")
 	line := ""
 	for _, h := range hints {
@@ -162,6 +162,9 @@ func (m Model) listPanel(width, height int) string {
 	if len(m.rows) > 0 {
 		title = fmt.Sprintf("Sites %d/%d", m.cursor+1, len(m.rows))
 	}
+	if m.attention {
+		title += " · needs attention"
+	}
 	if m.filter != "" {
 		title += " · /" + printable(m.filter)
 	}
@@ -171,6 +174,9 @@ func (m Model) listPanel(width, height int) string {
 		msg := "no sites"
 		if m.report == nil {
 			msg = "reading…"
+		}
+		if m.attention && m.report != nil && len(m.all) > 0 {
+			msg = "✓ no site needs attention"
 		}
 		if m.filter != "" {
 			msg = "nothing matches /" + printable(m.filter)
@@ -277,6 +283,13 @@ func (m Model) detailLines(width int) []string {
 	if s.Locations > 0 {
 		add("Locations", itoa(s.Locations))
 	}
+	for i, l := range s.Logs {
+		label := ""
+		if i == 0 {
+			label = "Logs"
+		}
+		out = append(out, field(label, logText(l, room)))
+	}
 	switch {
 	case r.cert == nil && s.HasSSL:
 		out = append(out, field("Certificate", styleErr.Render("none: ssl is on but no ssl_certificate is set")))
@@ -300,6 +313,26 @@ func (m Model) detailLines(width int) []string {
 		add("", c.Path)
 	}
 	return out
+}
+
+// logText is one log of a site: what it is, where, and what is known about it.
+// A long path loses its beginning, so that the file name stays visible.
+func logText(l nginx.Log, room int) string {
+	note := ""
+	switch l.State {
+	case nginx.LogNoDir:
+		note = " — directory missing"
+	case nginx.LogNotYet:
+		note = " (not created yet)"
+	case nginx.LogUnknown:
+		note = " (cannot check)"
+	}
+	where := truncateLeft(printable(l.Target), max(room-len(l.Kind)-1-lipgloss.Width(note), 8))
+	text := l.Kind + " " + where
+	if l.State == nginx.LogNoDir {
+		return styleErr.Render(truncate(text+note, room))
+	}
+	return text + styleDim.Render(note)
 }
 
 func expiryText(c *nginx.Cert, now time.Time) string {

@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"flag"
+	"os"
 	"strings"
 	"testing"
 )
@@ -43,6 +44,7 @@ func TestHelpMentionsEveryFlag(t *testing.T) {
 	fs := flag.NewFlagSet("x", flag.ContinueOnError)
 	fs.BoolVar(&o.status, "status", false, "")
 	fs.BoolVar(&o.json, "json", false, "")
+	fs.BoolVar(&o.check, "check", false, "")
 	fs.BoolVar(&o.version, "version", false, "")
 	fs.Var(mapFlag{&o.maps}, "map", "")
 	fs.BoolVar(&o.docker, "docker", false, "")
@@ -64,6 +66,52 @@ func TestHelpMentionsEveryFlag(t *testing.T) {
 	}
 	if !strings.Contains(usageText, "Exit status") {
 		t.Error("the help must list exit codes")
+	}
+}
+
+func TestCheckImpliesStatus(t *testing.T) {
+	o, err := parseArgs([]string{"--check", "/srv/nginx"})
+	if err != nil || !o.check || !o.status || o.json {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if o, _ = parseArgs([]string{"--check", "--json"}); !o.check || !o.json {
+		t.Fatalf("--check works with --json: %+v", o)
+	}
+	for _, want := range []string{"0 no warnings", "1 warnings", "2 it could not read"} {
+		if !strings.Contains(usageText, want) {
+			t.Errorf("the help must explain the exit status of --check: %q", want)
+		}
+	}
+}
+
+// The man page is written by hand too: every flag and key must be in it.
+func TestManPageMentionsEveryFlag(t *testing.T) {
+	raw, err := os.ReadFile("man/ngxsee.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := strings.ReplaceAll(string(raw), `\-`, "-")
+	for _, f := range []string{"--status", "--json", "--check", "--docker", "--container", "--map", "--version", "--help", "-d", "-h"} {
+		if !strings.Contains(page, f) {
+			t.Errorf("%s is not in the man page", f)
+		}
+	}
+	lines := strings.Split(string(raw), "\n")
+	hasLine := func(want string) bool {
+		for _, l := range lines {
+			if l == want {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasLine(".B a") {
+		t.Error("the key a is not in the man page")
+	}
+	for _, sec := range []string{".SH EXIT STATUS", ".SH LOGS", ".SH TRADEMARKS"} {
+		if !hasLine(sec) {
+			t.Errorf("the man page lacks %q", sec)
+		}
 	}
 }
 

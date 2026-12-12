@@ -12,23 +12,37 @@ import (
 )
 
 // Status reads the configuration once and prints it, without the dashboard.
-// It returns an error only when nothing could be read at all.
-func Status(path string, asJSON bool, w io.Writer, source string, maps ...nginx.Mapping) error {
+// It returns the number of warnings, and an error only when nothing could be
+// read at all.
+func Status(path string, asJSON bool, w io.Writer, source string, maps ...nginx.Mapping) (int, error) {
 	load := func(p string, now time.Time) (*nginx.Report, error) { return LoadWith(p, maps, now) }
 	return status(path, asJSON, w, source, load, time.Now())
 }
 
-func status(path string, asJSON bool, w io.Writer, source string, load func(string, time.Time) (*nginx.Report, error), now time.Time) error {
+func status(path string, asJSON bool, w io.Writer, source string, load func(string, time.Time) (*nginx.Report, error), now time.Time) (int, error) {
 	rep, err := load(path, now)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	m := Model{path: path, report: rep}
 	m.rebuild()
 	if asJSON {
-		return writeJSON(w, rep, m.all, source)
+		err = writeJSON(w, rep, m.all, source)
+	} else {
+		err = writeTable(w, rep, m.all, source)
 	}
-	return writeTable(w, rep, m.all, source)
+	return warnings(rep), err
+}
+
+// warnings counts the lines of "needs attention" that are warnings, not notes.
+func warnings(rep *nginx.Report) int {
+	n := 0
+	for _, x := range rep.Notices {
+		if x.Warn {
+			n++
+		}
+	}
+	return n
 }
 
 func stateName(h health) string {
@@ -44,12 +58,7 @@ func stateName(h health) string {
 }
 
 func writeTable(w io.Writer, rep *nginx.Report, rows []row, source string) error {
-	warns := 0
-	for _, n := range rep.Notices {
-		if n.Warn {
-			warns++
-		}
-	}
+	warns := warnings(rep)
 	if source != "" {
 		fmt.Fprintf(w, "Source:   %s\n", printable(source))
 	}
@@ -99,18 +108,26 @@ func writeTable(w io.Writer, rep *nginx.Report, rows []row, source string) error
 }
 
 type jsonSite struct {
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind"`
-	Names       []string `json:"server_names"`
-	Listen      []string `json:"listen"`
-	File        string   `json:"file"`
-	Line        int      `json:"line"`
-	Root        string   `json:"root,omitempty"`
-	Redirect    string   `json:"redirect,omitempty"`
-	Backends    []string `json:"backends"`
-	Certificate string   `json:"certificate,omitempty"`
-	State       string   `json:"state"`
-	DaysLeft    *int     `json:"days_left,omitempty"`
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"`
+	Names       []string  `json:"server_names"`
+	Listen      []string  `json:"listen"`
+	File        string    `json:"file"`
+	Line        int       `json:"line"`
+	Root        string    `json:"root,omitempty"`
+	Redirect    string    `json:"redirect,omitempty"`
+	Backends    []string  `json:"backends"`
+	Certificate string    `json:"certificate,omitempty"`
+	State       string    `json:"state"`
+	DaysLeft    *int      `json:"days_left,omitempty"`
+	Logs        []jsonLog `json:"logs"`
+}
+
+// jsonLog says whether a log file is there; its content is never read.
+type jsonLog struct {
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+	State  string `json:"state"`
 }
 
 type jsonCert struct {
@@ -152,7 +169,10 @@ func writeJSON(w io.Writer, rep *nginx.Report, rows []row, source string) error 
 		s := jsonSite{
 			Name: r.site.Name(), Kind: r.site.Kind, Names: nonNil(r.site.Names), Listen: []string{},
 			File: r.site.File, Line: r.site.Line, Root: r.site.Root, Redirect: r.site.Redirect,
-			Backends: nonNil(r.site.Backends), State: stateName(r.state),
+			Backends: nonNil(r.site.Backends), State: stateName(r.state), Logs: []jsonLog{},
+		}
+		for _, l := range r.site.Logs {
+			s.Logs = append(s.Logs, jsonLog{l.Kind, l.Target, l.State.String()})
 		}
 		for _, l := range r.site.Listens {
 			s.Listen = append(s.Listen, l.Raw)

@@ -24,6 +24,7 @@ func helpSections() []helpSection {
 			{"PgUp PgDn", "page up and down"},
 			{"g  G", "first and last site"},
 			{"/", "search by name, address, backend or file (Enter keeps it, Esc clears it)"},
+			{"a", "show only the sites that need attention (a again shows all; Esc clears this and the search)"},
 			{"s", "change the order: file order, name, expiry"},
 			{"r", "read the files again now"},
 			{"? h", "this help"},
@@ -38,8 +39,8 @@ func helpSections() []helpSection {
 		}},
 		{title: "Panels", entries: []helpEntry{
 			{"Sites", "every server block that nginx reads, in the order it reads them"},
-			{"Details", "names, ports, where the traffic goes, which file, the certificate"},
-			{"Needs attention", "certificates that expire, cannot be read or do not cover the name; two servers with the same name; files in sites-available that are not enabled; parts of the configuration that could not be read"},
+			{"Details", "names, ports, where the traffic goes, which file, the logs (only whether the file and its directory exist, never what is in them), the certificate"},
+			{"Needs attention", "certificates that expire, cannot be read or do not cover the name; two servers with the same name; files in sites-available that are not enabled; a directory for log files that does not exist; parts of the configuration that could not be read"},
 			{"Certificates", "the certificates in use, the one that expires first on top"},
 		}},
 		{title: "Good to know", note: "The configuration is read from the main file you give (default /etc/nginx/nginx.conf) and every file it includes. Paths with variables are not followed. Certificate files are often readable only by root: run it with sudo to see them."},

@@ -46,6 +46,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: anchore/sbom-action/download-syft@v0
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
@@ -56,4 +57,6 @@ jobs:
           deb=$(ls dist/ngxsee_*_amd64.deb)
           dpkg-deb --info "$deb"
           dpkg-deb -c "$deb" | grep -q ' ./usr/bin/ngxsee$'
+          dpkg-deb -c "$deb" | grep -q ' ./usr/share/man/man1/ngxsee.1.gz$'
           ls dist/ngxsee_linux_amd64.tar.gz
+          ls dist/ngxsee_linux_amd64.tar.gz.sbom.json

@@ -56,6 +56,7 @@ type Model struct {
 	top       int
 
 	filter    string
+	attention bool // list only the sites that a line of "needs attention" is about
 	searching bool
 	sortBy    sortMode
 	helping   bool
@@ -144,10 +145,17 @@ func (m Model) listKey(k tea.KeyMsg) (Model, tea.Cmd) {
 	case "/":
 		m.searching = true
 	case "esc":
-		if m.filter != "" {
-			m.filter = ""
+		if m.filter != "" || m.attention {
+			m.filter, m.attention = "", false
 			m.rebuild()
 		}
+	case "a":
+		m.attention = !m.attention
+		m.note = "showing all sites"
+		if m.attention {
+			m.note = "showing only sites that need attention (a shows all again)"
+		}
+		m.rebuild()
 	case "s":
 		m.sortBy = m.sortBy.next()
 		m.note = "sort: " + m.sortBy.String()
@@ -255,9 +263,18 @@ func (m *Model) rebuild() {
 		return a.index < b.index
 	})
 	m.rows = m.all
-	if q := strings.ToLower(strings.TrimSpace(m.filter)); q != "" {
+	if m.attention {
 		m.rows = nil
 		for _, r := range m.all {
+			if m.report.Flagged[r.index] {
+				m.rows = append(m.rows, r)
+			}
+		}
+	}
+	if q := strings.ToLower(strings.TrimSpace(m.filter)); q != "" {
+		base := m.rows
+		m.rows = nil
+		for _, r := range base {
 			hay := strings.ToLower(strings.Join(r.site.Names, " ") + " " + listens(r.site) + " " + strings.Join(r.site.Backends, " ") + " " + r.site.File + " " + r.site.Root)
 			if strings.Contains(hay, q) {
 				m.rows = append(m.rows, r)
